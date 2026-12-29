@@ -193,7 +193,8 @@ version supports uploaded video. Run locally with:
 streamlit run streamlit_app.py
 ```
 
-Streamlit Cloud also needs the model code checkouts referenced by `code_path`
+Streamlit Cloud installs the system dependency in `packages.txt` (`libgl1`) for
+OpenCV. It also needs the model code checkouts referenced by `code_path`
 (`model-code/gru` and `model-code/lstm`) or compatible code paths available in
 the deployed environment. Hugging Face supplies checkpoints only.
 
