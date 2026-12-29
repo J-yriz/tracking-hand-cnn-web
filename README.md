@@ -1,0 +1,167 @@
+# Gesture Lab
+
+Portable Flask interface for testing compatible `tracking-hand-cnn` checkpoints
+through a webcam or uploaded video. Inference, camera frames, and uploads stay
+local. The server uses CUDA when available and CPU otherwise.
+
+## Folder map
+
+- `models/`: checkpoint files, organized by model ID. See `models/README.md`.
+- `models/gru/`: GRU checkpoints such as `seed_42.pt`. See `models/gru/README.md`.
+- `models/lstm/`: LSTM checkpoints such as `seed_42.pt`. See `models/lstm/README.md`.
+- `model-code/`: compatible `tracking-hand-cnn` code checkouts referenced by `code_path`. See `model-code/README.md`.
+- `static/`: browser JavaScript and CSS. See `static/README.md`.
+- `templates/`: Flask HTML templates. See `templates/README.md`.
+- `tests/`: route and configuration tests. See `tests/README.md`.
+
+Root files: `app.py` is the Flask server, `inference.py` loads models and runs
+inference, `config.json` is the model catalog, and `requirements.txt` lists
+Python dependencies. Generated `__pycache__/` folders are untracked.
+
+## Model files and code
+
+`config.json` is the model catalog and setup file. Every path is resolved
+relative to the directory containing `config.json` (the `website/` folder by
+default). Default values expect model code inside `website/model-code/`:
+
+```text
+website/
+├── config.json
+├── models/
+│   ├── gru/
+│   └── lstm/
+└── model-code/
+    ├── gru/
+    └── lstm/
+```
+
+For the original monorepo layout, change each `code_path` to `../gru` and
+`../lstm`, or use absolute paths. `code_path` must point to a compatible
+`tracking-hand-cnn` checkout containing `src/inference/predictor.py`,
+`src/features/`, and its MediaPipe `.task` asset. The website imports the
+checkpoint loader, feature preprocessing, temporal buffering, and extractor from
+that checkout. Install its dependencies in the website's Python environment.
+
+Each entry in `models` accepts:
+
+- `id`: unique lowercase identifier used in requests and checkpoint paths.
+- `name` and `description`: labels shown in the model selector.
+- `architecture`: `gru` or `lstm`, matching the checkpoint implementation.
+- `code_path`: path to the matching `tracking-hand-cnn` code checkout.
+- `model_asset`: MediaPipe `.task` path, relative to `code_path` (absolute
+  paths and `../` are allowed).
+- `seeds`: list of training seeds offered for that model.
+- `inference`: optional model-specific overrides for global inference settings.
+
+Example `config.json`:
+
+```json
+{
+  "site_name": "SIBI Gesture Lab",
+  "task_name": "SIBI A-Z",
+  "class_count": 26,
+  "default_model": "gru",
+  "default_seed": 42,
+  "max_upload_mb": 150,
+  "video_extensions": ["mp4", "mov", "avi", "mkv", "webm", "m4v"],
+  "checkpoint_pattern": "models/{model_id}/seed_{seed}.pt",
+  "models": [
+    {
+      "id": "gru",
+      "name": "GRU",
+      "description": "CNN1D + GRU",
+      "architecture": "gru",
+      "code_path": "model-code/gru",
+      "model_asset": "models/hand_landmarker.task",
+      "seeds": [42, 45, 49],
+      "inference": {
+        "hand_selection": "tracked",
+        "hand_index": 0
+      }
+    }
+  ],
+  "inference": {
+    "window_stride": 10,
+    "prediction_smoothing_window": 1,
+    "max_num_hands": 2,
+    "min_hand_detection_confidence": 0.5,
+    "min_hand_presence_confidence": 0.5,
+    "min_tracking_confidence": 0.5
+  }
+}
+```
+
+## Checkpoints
+
+Put checkpoints under `website/models/`. Default `checkpoint_pattern` expects:
+
+```text
+models/
+├── gru/
+│   ├── seed_42.pt
+│   ├── seed_45.pt
+│   └── seed_49.pt
+└── lstm/
+    ├── seed_42.pt
+    ├── seed_45.pt
+    └── seed_49.pt
+```
+
+Copy each matching `final_model.pt` from its architecture and seed run. Do not
+rename checkpoints across architectures or seeds. `website/models/README.md`
+has the same placement examples. Weight and `.task` files are git-ignored.
+
+Change `checkpoint_pattern` for another layout. Available placeholders are
+`{model_id}`, `{architecture}`, and `{seed}`. `GESTURE_CHECKPOINT_ROOT` remains
+available as an override; it expects `<model_id>/seed_<seed>.pt`.
+
+## Configuration
+
+Edit `website/config.json`. It also controls default model and seed, site labels,
+class count, upload size and extensions, hand selection, MediaPipe confidence,
+temporal window stride, and prediction smoothing. Model-specific `inference`
+settings override global `inference` values.
+
+Set `GESTURE_CONFIG_PATH` to use a config file outside the website folder. Paths
+inside that config resolve relative to its directory. Selectors, seed options,
+checkpoint availability, and upload settings are built from the current catalog
+when the page loads. No model names or seed lists are hardcoded in the interface.
+
+Only GRU and LSTM checkpoint loaders are supported. A new architecture needs a
+compatible code checkout and loader integration.
+
+## Run
+
+Use Python 3.11. Install `website/requirements.txt` and the dependencies required
+by the selected model checkout, then start the server. From the `website/`
+repository root:
+
+```bash
+python -m pip install -r requirements.txt
+python app.py
+```
+
+From the parent monorepo, use `python website/app.py` instead.
+
+For CPU-only PyTorch, install the CPU wheel before the requirements file:
+
+```bash
+python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r website/requirements.txt
+```
+
+Open `http://127.0.0.1:7860`. The server binds to localhost by default. Set
+`PORT` to change its port.
+
+## Test
+
+From `website/`:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+From the parent monorepo, use `python -m unittest discover -s website/tests -v`.
+
+Tests cover routes and configuration without requiring checkpoint loading or a
+camera. Prediction requires matching checkpoint, code, and MediaPipe asset files.
