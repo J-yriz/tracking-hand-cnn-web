@@ -19,7 +19,7 @@
       "revision": "main",
       "checkpoint_pattern": "final_model_{seed}.pt",
       "code_path": "model-code/gru",
-      "model_asset": "models/hand_landmarker.task",
+      "model_asset": "../hand_landmarker.task",
       "seeds": [42, 45, 49],
       "inference": {
         "hand_selection": "tracked",
@@ -36,7 +36,7 @@
       "revision": "main",
       "checkpoint_pattern": "final_model_{seed}.pt",
       "code_path": "model-code/lstm",
-      "model_asset": "models/hand_landmarker.task",
+      "model_asset": "../hand_landmarker.task",
       "seeds": [42, 45, 49],
       "inference": {
         "hand_selection": "tracked",

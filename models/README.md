@@ -3,9 +3,9 @@
 Place trained checkpoint files in this directory when using local checkpoints.
 The default GRU and LSTM entries use Hugging Face (`fjriz/cnn1d-gru` and
 `fjriz/cnn1d-lstm`) and download `final_model_<seed>.pt` into
-`models/huggingface/` on first use; that cache is ignored by Git. Keep model
-code checkouts in `../model-code/` and MediaPipe `.task` assets inside each
-matching code checkout.
+`models/huggingface/` on first use; that cache is ignored by Git. Minimal model
+code is under `../model-code/` and the shared MediaPipe asset is
+`../model-code/hand_landmarker.task`.
 
 When `source` is `local`, the default `config.json` maps checkpoints like this:
 

@@ -33,9 +33,14 @@ website/
 │   ├── gru/
 │   └── lstm/
 └── model-code/
-    ├── gru/
-    └── lstm/
+    ├── gru/src/
+    ├── lstm/src/
+    └── hand_landmarker.task
 ```
+
+Minimal inference code for GRU and LSTM plus the shared `hand_landmarker.task`
+asset are committed under `model-code/` so Streamlit Cloud can run inference
+without private checkouts.
 
 For the original monorepo layout, change each `code_path` to `../gru` and
 `../lstm`, or use absolute paths. `code_path` must point to a compatible
@@ -77,7 +82,7 @@ for `https://huggingface.co/fjriz/cnn1d-gru`:
   "revision": "main",
   "checkpoint_pattern": "final_model_{seed}.pt",
   "code_path": "model-code/gru",
-  "model_asset": "models/hand_landmarker.task",
+  "model_asset": "../hand_landmarker.task",
   "seeds": [42, 45, 49]
 }
 ```
@@ -112,7 +117,7 @@ Example `config.json`:
       "revision": "main",
       "checkpoint_pattern": "final_model_{seed}.pt",
       "code_path": "model-code/gru",
-      "model_asset": "models/hand_landmarker.task",
+      "model_asset": "../hand_landmarker.task",
       "seeds": [42, 45, 49],
       "inference": {
         "hand_selection": "tracked",
@@ -195,9 +200,9 @@ streamlit run streamlit_app.py
 ```
 
 Streamlit Cloud installs the system dependencies in `packages.txt` (`libgl1`,
-`libglib2.0-0t64`, `libx11-6`) for OpenCV. It also needs the model code checkouts referenced by `code_path`
-(`model-code/gru` and `model-code/lstm`) or compatible code paths available in
-the deployed environment. Hugging Face supplies checkpoints only.
+`libglib2.0-0t64`, `libx11-6`) for OpenCV. The repository already includes the
+minimal inference code and shared task asset under `model-code/`; Hugging Face
+supplies checkpoint files only.
 
 For CPU-only PyTorch, install the CPU wheel before the requirements file:
 
