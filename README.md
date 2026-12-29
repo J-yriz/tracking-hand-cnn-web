@@ -14,9 +14,11 @@ local. The server uses CUDA when available and CPU otherwise.
 - `templates/`: Flask HTML templates. See `templates/README.md`.
 - `tests/`: route and configuration tests. See `tests/README.md`.
 
-Root files: `app.py` is the Flask server, `inference.py` loads models and runs
-inference, `config.json` is the model catalog, and `requirements.txt` lists
-Python dependencies. Generated `__pycache__/` folders are untracked.
+Root files: `app.py` is the Flask server and Streamlit-aware entrypoint,
+`streamlit_app.py` is the Streamlit entrypoint, `streamlit_ui.py` contains the
+Streamlit interface, `inference.py` loads models and runs inference,
+`config.json` is the model catalog, and `requirements.txt` lists Python
+dependencies. Generated `__pycache__/` folders are untracked.
 
 ## Model files and code
 
@@ -180,6 +182,20 @@ python app.py
 ```
 
 From the parent monorepo, use `python website/app.py` instead.
+
+For Streamlit Community Cloud, use the same `requirements.txt` and set the
+Python version to **3.11** in **Advanced settings** (Python 3.14 is not supported
+by `mediapipe==0.10.21` and `numpy==1.26.4`). Keep the main module as `app.py` or
+set it to `streamlit_app.py`; both load the Streamlit interface. The Streamlit
+version supports uploaded video. Run locally with:
+
+```bash
+streamlit run streamlit_app.py
+```
+
+Streamlit Cloud also needs the model code checkouts referenced by `code_path`
+(`model-code/gru` and `model-code/lstm`) or compatible code paths available in
+the deployed environment. Hugging Face supplies checkpoints only.
 
 For CPU-only PyTorch, install the CPU wheel before the requirements file:
 

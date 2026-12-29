@@ -202,9 +202,21 @@ def create_app() -> Flask:
     return app
 
 
-app = create_app()
+def _is_streamlit_runtime() -> bool:
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+    except Exception:
+        return False
+    return get_script_run_ctx() is not None
 
 
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "7860"))
-    app.run(host="127.0.0.1", port=port, debug=False, threaded=True)
+if _is_streamlit_runtime():
+    from streamlit_ui import render_app
+
+    render_app()
+else:
+    app = create_app()
+
+    if __name__ == "__main__":
+        port = int(os.environ.get("PORT", "7860"))
+        app.run(host="127.0.0.1", port=port, debug=False, threaded=True)

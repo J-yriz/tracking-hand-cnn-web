@@ -3,3 +3,4 @@ numpy==1.26.4
 opencv-python==4.11.0.86
 mediapipe==0.10.21
 torch==2.5.1
+streamlit>=1.41,<2
