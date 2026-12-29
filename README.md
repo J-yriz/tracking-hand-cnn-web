@@ -187,7 +187,8 @@ For Streamlit Community Cloud, use the same `requirements.txt` and set the
 Python version to **3.11** in **Advanced settings** (Python 3.14 is not supported
 by `mediapipe==0.10.21` and `numpy==1.26.4`). Keep the main module as `app.py` or
 set it to `streamlit_app.py`; both load the Streamlit interface. The Streamlit
-version supports uploaded video. Run locally with:
+version supports live webcam through `streamlit-webrtc` (with a public STUN
+server for Community Cloud) and uploaded video. Run locally with:
 
 ```bash
 streamlit run streamlit_app.py
