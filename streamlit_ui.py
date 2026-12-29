@@ -417,7 +417,7 @@ def _render_camera(model_id: str, seed: int, mirror_camera: bool) -> None:
         session.close()
         return
 
-    last_key = None
+    last_prediction_key = None
     try:
         while context.state.playing:
             with shared["lock"]:
@@ -436,12 +436,12 @@ def _render_camera(model_id: str, seed: int, mirror_camera: bool) -> None:
                     confidence = float(
                         result.get("display_confidence", result.get("confidence", 0.0))
                     )
-                    key = (label, round(confidence, 3), result.get("buffered"))
-                    if key != last_key:
-                        last_key = key
-                        status_box.success(
-                            f"Prediksi langsung: {label} · {confidence * 100:.1f}%"
-                        )
+                    status_box.success(
+                        f"Prediksi langsung: {label} · {confidence * 100:.1f}%"
+                    )
+                    key = (label, round(confidence, 3))
+                    if key != last_prediction_key:
+                        last_prediction_key = key
                         result_box.empty()
                         with result_box.container():
                             _show_prediction(
@@ -451,18 +451,15 @@ def _render_camera(model_id: str, seed: int, mirror_camera: bool) -> None:
                                 f"{model_id.upper()} · seed {seed} · "
                                 f"{str(inference_device()).upper()}",
                             )
+                elif status == "no_hand":
+                    status_box.warning("Tangan belum terdeteksi.")
+                elif status == "multiple_hands":
+                    status_box.warning("Lebih dari satu tangan terdeteksi.")
                 else:
-                    last_key = None
-                    result_box.empty()
-                    if status == "no_hand":
-                        status_box.warning("Tangan belum terdeteksi.")
-                    elif status == "multiple_hands":
-                        status_box.warning("Lebih dari satu tangan terdeteksi.")
-                    else:
-                        status_box.info(
-                            f"Mengumpulkan frame {result.get('buffered', 0)}/"
-                            f"{result.get('sequence_length', 0)}"
-                        )
+                    status_box.info(
+                        f"Mengumpulkan frame {result.get('buffered', 0)}/"
+                        f"{result.get('sequence_length', 0)}"
+                    )
             time.sleep(0.2)
     finally:
         session.close()
