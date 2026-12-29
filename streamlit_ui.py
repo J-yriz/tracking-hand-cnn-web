@@ -394,12 +394,16 @@ def _render_camera(model_id: str, seed: int, mirror_camera: bool) -> None:
                 "audio": False,
             },
             video_html_attrs={
+                "autoPlay": True,
+                "playsInline": True,
+                "muted": True,
+                "controls": False,
                 "style": {
                     "width": "100%",
                     "maxWidth": "320px",
                     "height": "auto",
                     "display": "block",
-                }
+                },
             },
             translations=TRANSLATIONS,
         )
