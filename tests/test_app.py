@@ -13,6 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from inference import (
     CheckpointUnavailable,
     ModelConfigError,
+    _download_checkpoint,
+    _huggingface_url,
     checkpoint_path,
     code_path,
     inference_device,
@@ -42,7 +44,13 @@ class WebsiteRoutesTest(unittest.TestCase):
         self.assertEqual(payload["default_model"], "gru")
         self.assertEqual(payload["default_seed"], 42)
         self.assertEqual(len(payload["models"]), 6)
-        self.assertTrue(all(not model["available"] for model in payload["models"]))
+        self.assertTrue(
+            all(model["source"] == "huggingface" for model in payload["models"])
+        )
+        self.assertTrue(all(model["available"] for model in payload["models"]))
+        self.assertTrue(
+            all(isinstance(model["downloaded"], bool) for model in payload["models"])
+        )
         self.assertEqual(payload["max_upload_mb"], 150)
         self.assertEqual(payload["device"], inference_device())
 
@@ -82,6 +90,65 @@ class WebsiteRoutesTest(unittest.TestCase):
                     Path(directory) / "weights/compact-9.pt",
                 )
                 self.assertEqual(code_path("compact"), Path(directory) / "model-code")
+
+    def test_huggingface_checkpoint_downloads_to_cache(self) -> None:
+        config = {
+            "download_cache": "cache",
+            "models": [
+                {
+                    "id": "hf",
+                    "name": "HF Model",
+                    "architecture": "gru",
+                    "source": "huggingface",
+                    "repo_id": "org/repo",
+                    "revision": "main",
+                    "checkpoint_pattern": "weights/{seed}.pt",
+                    "seeds": [7],
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "settings.json"
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            with patch.dict("os.environ", {"GESTURE_CONFIG_PATH": str(config_path)}):
+                self.assertEqual(
+                    _huggingface_url("hf", 7),
+                    "https://huggingface.co/org/repo/resolve/main/weights/7.pt",
+                )
+                destination = checkpoint_path("hf", 7)
+                self.assertEqual(
+                    destination,
+                    Path(directory) / "cache/org--repo/main/weights/7.pt",
+                )
+                with patch(
+                    "inference.urllib.request.urlopen",
+                    return_value=io.BytesIO(b"checkpoint"),
+                ) as open_url:
+                    downloaded = _download_checkpoint("hf", 7, destination)
+                self.assertEqual(downloaded, destination)
+                self.assertEqual(downloaded.read_bytes(), b"checkpoint")
+                self.assertEqual(
+                    open_url.call_args.args[0].full_url,
+                    "https://huggingface.co/org/repo/resolve/main/weights/7.pt",
+                )
+
+    def test_huggingface_model_requires_repo_id(self) -> None:
+        config = {
+            "models": [
+                {
+                    "id": "hf",
+                    "architecture": "gru",
+                    "source": "huggingface",
+                    "seeds": [1],
+                }
+            ]
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "settings.json"
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            with patch.dict("os.environ", {"GESTURE_CONFIG_PATH": str(config_path)}):
+                with self.assertRaisesRegex(ModelConfigError, "repo_id"):
+                    model_config()
 
     def test_model_config_rejects_duplicate_ids(self) -> None:
         config = {

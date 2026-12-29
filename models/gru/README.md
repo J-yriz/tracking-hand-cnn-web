@@ -1,7 +1,11 @@
 # GRU checkpoints
 
-Place compatible GRU checkpoint files in this directory. With the default
-`checkpoint_pattern` in `../../config.json`, expected names are:
+The default `../../config.json` uses the public Hugging Face repository
+`fjriz/cnn1d-gru` and caches its `final_model_<seed>.pt` files under
+`../huggingface/` on first use. To use local files instead, set `"source":
+"local"` for the GRU model and place compatible GRU checkpoint files here.
+
+With the default local `checkpoint_pattern`, expected names are:
 
 ```text
 models/gru/

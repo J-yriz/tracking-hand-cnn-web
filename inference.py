@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-import math
 import json
+import math
 import os
+import shutil
 import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +30,7 @@ PREDICTION_SMOOTHING_WINDOW = 1
 _import_lock = threading.RLock()
 _inference_lock = threading.RLock()
 _runtime_lock = threading.RLock()
+_download_lock = threading.RLock()
 _runtimes: dict[tuple[Any, ...], "ModelRuntime"] = {}
 _sessions: dict[str, "LiveSession"] = {}
 _sessions_lock = threading.RLock()
@@ -74,6 +79,8 @@ def model_config() -> dict[str, Any]:
         raise ModelConfigError("Konfigurasi wajib berisi daftar 'models'.")
     if not isinstance(config.get("inference", {}), dict):
         raise ModelConfigError("'inference' harus berupa objek.")
+    if not isinstance(config.get("download_cache", "models/huggingface"), str):
+        raise ModelConfigError("'download_cache' harus berupa path string.")
     max_upload_mb = config.get("max_upload_mb", 150)
     if (
         isinstance(max_upload_mb, bool)
@@ -103,6 +110,9 @@ def model_config() -> dict[str, Any]:
             raise ModelConfigError("Setiap entri 'models' harus berupa objek.")
         model_id = str(item.get("id", "")).strip().lower()
         architecture = str(item.get("architecture", "")).strip().lower()
+        source = str(item.get("source", "local")).strip().lower()
+        repo_id = str(item.get("repo_id", "")).strip()
+        revision = str(item.get("revision") or "main").strip()
         seeds = item.get("seeds")
         if not model_id or not model_id.replace("-", "").replace("_", "").isalnum():
             raise ModelConfigError(f"ID model tidak valid: {model_id!r}.")
@@ -111,6 +121,14 @@ def model_config() -> dict[str, Any]:
         if architecture not in {"gru", "lstm"}:
             raise ModelConfigError(
                 f"Arsitektur {architecture!r} belum didukung untuk model {model_id!r}."
+            )
+        if source not in {"local", "huggingface"}:
+            raise ModelConfigError(
+                f"Source {source!r} belum didukung untuk model {model_id!r}."
+            )
+        if source == "huggingface" and not repo_id:
+            raise ModelConfigError(
+                f"Model {model_id!r} dengan source 'huggingface' wajib punya 'repo_id'."
             )
         if not isinstance(seeds, list) or not seeds:
             raise ModelConfigError(f"Model {model_id!r} harus memiliki daftar seeds.")
@@ -143,6 +161,9 @@ def model_config() -> dict[str, Any]:
                 **item,
                 "id": model_id,
                 "architecture": architecture,
+                "source": source,
+                "repo_id": repo_id,
+                "revision": revision,
                 "seeds": seed_values,
                 "name": str(item.get("name") or model_id.upper()),
                 "description": str(item.get("description") or architecture.upper()),
@@ -191,21 +212,118 @@ def _resolve_path(value: str | Path, base: Path) -> Path:
     return path.resolve() if path.is_absolute() else (base / path).resolve()
 
 
-def checkpoint_path(model_id: str, seed: int) -> Path:
-    config, model = _model_spec(model_id)
-    override = os.environ.get("GESTURE_CHECKPOINT_ROOT")
-    if override:
-        return _resolve_path(override, Path.cwd()) / model_id / f"seed_{int(seed)}.pt"
-    template = str(config.get("checkpoint_pattern", "models/{model_id}/seed_{seed}.pt"))
+def _checkpoint_filename(
+    config: dict[str, Any], model: dict[str, Any], model_id: str, seed: int
+) -> str:
+    if "checkpoint_pattern" in model:
+        template = str(model["checkpoint_pattern"])
+    elif model.get("source") == "huggingface":
+        template = "final_model_{seed}.pt"
+    else:
+        template = str(
+            config.get("checkpoint_pattern", "models/{model_id}/seed_{seed}.pt")
+        )
     try:
         rendered = template.format(
             model_id=model_id,
             architecture=model["architecture"],
             seed=int(seed),
+            repo_id=model.get("repo_id", ""),
         )
     except (KeyError, ValueError) as exc:
         raise ModelConfigError(f"checkpoint_pattern tidak valid: {exc}") from exc
+    if Path(rendered).is_absolute() or ".." in Path(rendered).parts:
+        raise ModelConfigError(
+            "checkpoint_pattern harus berupa path relatif tanpa '..'."
+        )
+    return rendered
+
+
+def checkpoint_path(model_id: str, seed: int) -> Path:
+    config, model = _model_spec(model_id)
+    override = os.environ.get("GESTURE_CHECKPOINT_ROOT")
+    if override:
+        return _resolve_path(override, Path.cwd()) / model_id / f"seed_{int(seed)}.pt"
+    rendered = _checkpoint_filename(config, model, model_id, seed)
+    if model.get("source") == "huggingface":
+        cache_root = _resolve_path(
+            str(config.get("download_cache", "models/huggingface")),
+            config["_root"],
+        )
+        repo_cache = str(model["repo_id"]).replace("/", "--")
+        revision_cache = str(model.get("revision") or "main").replace("/", "--")
+        return cache_root / repo_cache / revision_cache / rendered
     return _resolve_path(rendered, config["_root"])
+
+
+def _huggingface_url(model_id: str, seed: int) -> str:
+    config, model = _model_spec(model_id)
+    render = _checkpoint_filename(config, model, model_id, seed)
+    repo_id = urllib.parse.quote(str(model["repo_id"]), safe="/")
+    revision = urllib.parse.quote(str(model.get("revision") or "main"), safe="")
+    filename = urllib.parse.quote(render, safe="/")
+    return f"https://huggingface.co/{repo_id}/resolve/{revision}/{filename}"
+
+
+def _download_checkpoint(model_id: str, seed: int, destination: Path) -> Path:
+    _, model = _model_spec(model_id)
+    url = _huggingface_url(model_id, seed)
+    headers = {"User-Agent": "tracking-hand-cnn-web/1.0"}
+    token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.part")
+    try:
+        request = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(request, timeout=60) as response:
+            with temp_path.open("wb") as stream:
+                shutil.copyfileobj(response, stream)
+        if temp_path.stat().st_size == 0:
+            temp_path.unlink(missing_ok=True)
+            raise ModelLoadError(f"Checkpoint kosong dari Hugging Face: {url}")
+        temp_path.replace(destination)
+    except urllib.error.HTTPError as exc:
+        temp_path.unlink(missing_ok=True)
+        if exc.code == 404:
+            raise CheckpointUnavailable(
+                f"Checkpoint {model['name']} seed {seed} tidak ditemukan di {url}"
+            ) from exc
+        if exc.code in {401, 403}:
+            raise ModelLoadError(
+                f"Akses Hugging Face ditolak untuk {url}. Periksa HF_TOKEN bila repo privat."
+            ) from exc
+        raise ModelLoadError(
+            f"Gagal mengunduh checkpoint {model['name']} seed {seed}: HTTP {exc.code}"
+        ) from exc
+    except urllib.error.URLError as exc:
+        temp_path.unlink(missing_ok=True)
+        raise ModelLoadError(
+            f"Gagal mengunduh checkpoint {model['name']} seed {seed}: {exc.reason}"
+        ) from exc
+    except OSError as exc:
+        temp_path.unlink(missing_ok=True)
+        raise ModelLoadError(
+            f"Gagal menyimpan checkpoint {model['name']} seed {seed}: {exc}"
+        ) from exc
+    return destination
+
+
+def _ensure_checkpoint(model_id: str, seed: int, model: dict[str, Any]) -> Path:
+    path = checkpoint_path(model_id, seed)
+    if path.is_file():
+        return path
+    if model.get("source") == "huggingface" and not os.environ.get(
+        "GESTURE_CHECKPOINT_ROOT"
+    ):
+        with _download_lock:
+            if not path.is_file():
+                return _download_checkpoint(model_id, seed, path)
+            return path
+    raise CheckpointUnavailable(
+        f"Checkpoint {model['name']} seed {seed} belum tersedia. "
+        f"Letakkan file model di: {path}"
+    )
 
 
 def code_path(model_id: str) -> Path:
@@ -238,13 +356,16 @@ def model_catalog() -> list[dict[str, Any]]:
     for model in model_config()["models"]:
         for seed in model["seeds"]:
             path = checkpoint_path(model["id"], seed)
+            remote = model["source"] == "huggingface"
             catalog.append(
                 {
                     "architecture": model["id"],
                     "name": model["name"],
                     "description": model["description"],
                     "seed": seed,
-                    "available": path.is_file(),
+                    "source": model["source"],
+                    "available": path.is_file() or remote,
+                    "downloaded": path.is_file(),
                     "path": str(path),
                 }
             )
@@ -329,12 +450,7 @@ def _load_runtime(model_id: str, seed: int) -> ModelRuntime:
     config, spec = _model_spec(model_id)
     options = inference_options(config, spec)
     model_type = spec["architecture"]
-    path = checkpoint_path(model_id, seed)
-    if not path.is_file():
-        raise CheckpointUnavailable(
-            f"Checkpoint {spec['name']} seed {seed} belum tersedia. "
-            f"Letakkan file model di: {path}"
-        )
+    path = _ensure_checkpoint(model_id, seed, spec)
     repo = code_path(model_id)
     if not repo.is_dir():
         raise ModelLoadError(
@@ -414,22 +530,19 @@ def get_runtime(architecture: str, seed: int) -> ModelRuntime:
     _, spec = _model_spec(architecture)
     if int(seed) not in spec["seeds"]:
         raise InvalidInput(f"Seed tidak tersedia untuk model {spec['name']}: {seed!r}")
-    path = checkpoint_path(architecture, seed)
-    try:
-        stat = path.stat()
-        config_stat = _config_path().stat()
-        key = (
-            architecture,
-            int(seed),
-            str(path),
-            stat.st_mtime_ns,
-            stat.st_size,
-            str(code_path(architecture)),
-            str(asset_path(architecture)),
-            config_stat.st_mtime_ns,
-        )
-    except FileNotFoundError:
-        key = (architecture, int(seed), str(path), -1, -1, "", "", -1)
+    path = _ensure_checkpoint(architecture, int(seed), spec)
+    stat = path.stat()
+    config_stat = _config_path().stat()
+    key = (
+        architecture,
+        int(seed),
+        str(path),
+        stat.st_mtime_ns,
+        stat.st_size,
+        str(code_path(architecture)),
+        str(asset_path(architecture)),
+        config_stat.st_mtime_ns,
+    )
     with _runtime_lock:
         cached = _runtimes.get(key)
         if cached is not None:

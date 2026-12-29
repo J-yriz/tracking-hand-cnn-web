@@ -47,11 +47,44 @@ Each entry in `models` accepts:
 - `id`: unique lowercase identifier used in requests and checkpoint paths.
 - `name` and `description`: labels shown in the model selector.
 - `architecture`: `gru` or `lstm`, matching the checkpoint implementation.
+- `source`: `local` (default) or `huggingface`.
+- `repo_id`, `revision`, and `checkpoint_pattern`: Hugging Face repository,
+  optional branch/tag/commit (default `main`), and file pattern when `source` is
+  `huggingface`. `checkpoint_pattern` supports `{model_id}`, `{architecture}`,
+  `{seed}`, and `{repo_id}`.
 - `code_path`: path to the matching `tracking-hand-cnn` code checkout.
 - `model_asset`: MediaPipe `.task` path, relative to `code_path` (absolute
   paths and `../` are allowed).
 - `seeds`: list of training seeds offered for that model.
 - `inference`: optional model-specific overrides for global inference settings.
+
+### Hugging Face checkpoints
+
+Set `source` to `huggingface` to download checkpoints on first use. The default
+config uses `fjriz/cnn1d-gru` for GRU and `fjriz/cnn1d-lstm` for LSTM. Example
+for `https://huggingface.co/fjriz/cnn1d-gru`:
+
+```json
+{
+  "id": "gru",
+  "name": "GRU",
+  "description": "CNN1D + GRU",
+  "architecture": "gru",
+  "source": "huggingface",
+  "repo_id": "fjriz/cnn1d-gru",
+  "revision": "main",
+  "checkpoint_pattern": "final_model_{seed}.pt",
+  "code_path": "model-code/gru",
+  "model_asset": "models/hand_landmarker.task",
+  "seeds": [42, 45, 49]
+}
+```
+
+Downloads are cached under `download_cache` (default `models/huggingface/`) and
+ignored by Git. Public repositories need no token. For a private repository, set
+the `HF_TOKEN` (or `HUGGING_FACE_HUB_TOKEN`) environment variable. Model code and
+the MediaPipe `.task` asset are still required locally through `code_path` and
+`model_asset`; Hugging Face only supplies checkpoint files.
 
 Example `config.json`:
 
@@ -65,12 +98,17 @@ Example `config.json`:
   "max_upload_mb": 150,
   "video_extensions": ["mp4", "mov", "avi", "mkv", "webm", "m4v"],
   "checkpoint_pattern": "models/{model_id}/seed_{seed}.pt",
+  "download_cache": "models/huggingface",
   "models": [
     {
       "id": "gru",
       "name": "GRU",
       "description": "CNN1D + GRU",
       "architecture": "gru",
+      "source": "huggingface",
+      "repo_id": "fjriz/cnn1d-gru",
+      "revision": "main",
+      "checkpoint_pattern": "final_model_{seed}.pt",
       "code_path": "model-code/gru",
       "model_asset": "models/hand_landmarker.task",
       "seeds": [42, 45, 49],

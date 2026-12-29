@@ -235,7 +235,10 @@ function refreshModelStatus() {
   }
 
   if (selected?.available) {
-    elements.checkpointNote.textContent = `${choice?.name || state.architecture} seed ${state.seed} siap diuji.`;
+    const sourceNote = selected.source === "huggingface" && !selected.downloaded
+      ? " (diunduh dari Hugging Face saat pertama dipakai)"
+      : "";
+    elements.checkpointNote.textContent = `${choice?.name || state.architecture} seed ${state.seed} siap diuji${sourceNote}.`;
     elements.checkpointNote.classList.add("is-ready");
     elements.checkpointNote.classList.remove("is-missing");
     elements.runtimeText.textContent = `${availableForArchitecture.length} checkpoint siap · ${state.device.toUpperCase()}`;

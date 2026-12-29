@@ -14,8 +14,9 @@ model-code/
 ```
 
 Each checkout must provide `src/inference/predictor.py`, `src/features/`, and
-the MediaPipe `.task` asset configured through `model_asset`. For the original
-monorepo layout, change `code_path` in `../config.json` to `../gru` and `../lstm`
-instead of placing code here.
+the MediaPipe `.task` asset configured through `model_asset`. Hugging Face
+sources only download checkpoints; model code and `.task` assets still come from
+these checkouts. For the original monorepo layout, change `code_path` in
+`../config.json` to `../gru` and `../lstm` instead of placing code here.
 
 Code checkouts are ignored by Git; only this README is tracked.
